@@ -1,44 +1,45 @@
 <?php
 
-declare(strict_types=1); // Kontrolliert die Typen der Variablen und Parameter streng.
+declare(strict_types=1);
 
-require __DIR__ . '/vendor/autoload.php'; // Lädt die Abhängigkeiten, die mit Composer installiert wurden.
+require __DIR__ . '/vendor/autoload.php';
 
-$dotenv = Dotenv\Dotenv::createImmutable(__DIR__); //ausm DIR -  .env-Datei laden.
-$dotenv->load(); // Lädt die Umgebungsvariablen aus der .env-Datei.
+use App\Databank;
+use App\GlossaryStatements;
+use Dotenv\Dotenv;
 
-$host = $_ENV['DB_HOST'] ?? null;
-$database = $_ENV['DB_NAME'] ?? null;
-$username = $_ENV['DB_USER'] ?? null;
-$password = $_ENV['DB_PASSWORD'] ?? null;
+$dotenv = Dotenv::createImmutable(__DIR__);
+$dotenv->load();
 
-if (!$host || !$database || !$username || !$password) {
-    throw new RuntimeException(
-        'Die Datenbank-Konfiguration ist unvollständig.'
-    );
-}
-
-$dsn = sprintf( // Erstellt den Data Source Name und setztz Werte in einen vorbereiteten String ein.
-    'mysql:host=%s;dbname=%s;charset=utf8mb4', // utf8mb4 ist eine Zeichenkodierung, die alle Unicode-Zeichen unterstützt.
-    $host,
-    $database
-);
+$entries = [];
+$errorMessage = null;
 
 try {
-    $pdo = new PDO( // PDO-Instanz für die Datenbankverbindung.
-        $dsn,
-        $username,
-        $password,
-        [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, // Fehlerbehandlung: Wirft eine Ausnahme bei einem Fehler.
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, // Standard-Fetch-Modus: Gibt Ergebnisse als assoziatives Array zurück.
-            PDO::ATTR_EMULATE_PREPARES => false, // Deaktiviert die Emulation von vorbereiteten Anweisungen, um echte vorbereitete Anweisungen zu verwenden.
-        ]
+    $database = new Databank(
+        $_ENV['DB_HOST'],
+        $_ENV['DB_NAME'],
+        $_ENV['DB_USER'],
+        $_ENV['DB_PASSWORD']
     );
-} catch (PDOException $exception) {
-    exit('Datenbankfehler: ' . $exception->getMessage());
-}
 
+    $repository = new GlossaryStatements(
+        $database->getConnection()
+    );
+
+    $category = trim($_GET['category'] ?? '');
+
+    if ($category !== '') {
+        $entries = $repository->selectByCategory($category);
+    } else {
+        $entries = $repository->findAll();
+    }
+} catch (Throwable $exception) {
+    exit(
+        '<pre>'
+        . htmlspecialchars($exception->getMessage())
+        . '</pre>'
+    );
+}
 ?>
 
 <!DOCTYPE html>
@@ -53,7 +54,63 @@ try {
 </head>
 <body>
 
-    <h1>Web-Glossar</h1>
+<h1>Web-Glossar</h1>
+
+<form method="GET" action="index.php">
+    <label for="category">Kategorie:</label>
+
+    <input
+        type="text"
+        id="category"
+        name="category"
+        value="<?= htmlspecialchars($category ?? '') ?>"
+        placeholder="Zum Beispiel SQL"
+    >
+
+    <button type="submit">Suchen</button>
+
+    <a href="index.php">Alle anzeigen</a>
+</form>
+
+<?php if ($errorMessage !== null): ?>
+    <p>
+        <?= htmlspecialchars($errorMessage) ?>
+    </p>
+<?php endif; ?>
+
+<?php if ($errorMessage === null && count($entries) === 0): ?>
+    <p>Keine Glossar-Einträge gefunden.</p>
+<?php endif; ?>
+
+<?php foreach ($entries as $entry): ?>
+    <article>
+        <h2>
+            <?= htmlspecialchars($entry['title']) ?>
+        </h2>
+
+        <?php if (isset($entry['category_name'])): ?>
+            <p>
+                Kategorie:
+                <?= htmlspecialchars($entry['category_name']) ?>
+            </p>
+        <?php endif; ?>
+
+        <?php if (isset($entry['topic_name'])): ?>
+            <p>
+                Topic:
+                <?= htmlspecialchars($entry['topic_name']) ?>
+            </p>
+        <?php endif; ?>
+
+        <p>
+            <?= nl2br(
+                htmlspecialchars($entry['description'])
+            ) ?>
+        </p>
+    </article>
+
+    <hr>
+<?php endforeach; ?>
 
 </body>
 </html>
