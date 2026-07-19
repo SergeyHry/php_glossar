@@ -51,4 +51,30 @@ class GlossaryStatements
 
         return $statement->fetchAll();
     }
+    public function insert(
+        string $category,
+        string $topic,
+        string $title,
+        string $description
+    ): void {
+        $sql = '
+            INSERT INTO glossary_item (topic_id, title, description)
+            VALUES (
+                (SELECT id FROM topic WHERE name = :topic AND category_id = (
+                    SELECT id FROM category WHERE name = :category
+                )),
+                :title,
+                :description
+            )
+        ';
+
+        $statement = $this->connection->prepare($sql);
+
+        $statement->execute([
+            'category' => $category,
+            'topic' => $topic,
+            'title' => $title,
+            'description' => $description,
+        ]);
+    }
 }
