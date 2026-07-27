@@ -12,7 +12,28 @@ class GlossaryStatements
         private PDO $connection
     ) {
     }
+    public function findAllForApi(): array
+{
+    $statement = $this->connection->query(
+        '
+        SELECT
+            gi.id,
+            c.name AS category,
+            t.name AS topic,
+            gi.title,
+            gi.description
+        FROM glossary_item gi
+        INNER JOIN topic t
+            ON gi.topic_id = t.id
+        INNER JOIN category c
+            ON t.category_id = c.id
+        WHERE c.name = "HubSpot"    
+        ORDER BY c.name, t.name, gi.title
+        '
+    );
 
+    return $statement->fetchAll();
+}
     public function findAll(): array
     {
         $statement = $this->connection->query(
@@ -52,29 +73,136 @@ class GlossaryStatements
         return $statement->fetchAll();
     }
     public function insert(
-        string $category,
-        string $topic,
-        string $title,
-        string $description
-    ): void {
-        $sql = '
-            INSERT INTO glossary_item (topic_id, title, description)
+    string $category,
+    string $topic,
+    string $title,
+    string $description
+): void {
+    $category = trim($category);
+    $topic = trim($topic);
+    $title = trim($title);
+    $description = trim($description);
+
+    if (
+        $category === ''
+        || $topic === ''
+        || $title === ''
+        || $description === ''
+    ) {
+        throw new \InvalidArgumentException(
+            'Alle Felder müssen ausgefüllt sein.'
+        );
+    }
+
+    try {
+        $this->connection->beginTransaction();
+
+        // Kategorie suchen
+        $categoryStatement = $this->connection->prepare(
+            '
+            SELECT id
+            FROM category
+            WHERE name = :category
+            LIMIT 1
+            '
+        );
+
+        $categoryStatement->execute([
+            'category' => $category,
+        ]);
+
+        $categoryId = $categoryStatement->fetchColumn();
+
+        // Kategorie anlegen, falls sie noch nicht existiert
+        if ($categoryId === false) {
+            $insertCategory = $this->connection->prepare(
+                '
+                INSERT INTO category (name)
+                VALUES (:category)
+                '
+            );
+
+            $insertCategory->execute([
+                'category' => $category,
+            ]);
+
+            $categoryId = (int) $this->connection->lastInsertId();
+        } else {
+            $categoryId = (int) $categoryId;
+        }
+
+        // Topic innerhalb der Kategorie suchen
+        $topicStatement = $this->connection->prepare(
+            '
+            SELECT id
+            FROM topic
+            WHERE name = :topic
+              AND category_id = :category_id
+            LIMIT 1
+            '
+        );
+
+        $topicStatement->execute([
+            'topic' => $topic,
+            'category_id' => $categoryId,
+        ]);
+
+        $topicId = $topicStatement->fetchColumn();
+
+        // Topic anlegen, falls es noch nicht existiert
+        if ($topicId === false) {
+            $insertTopic = $this->connection->prepare(
+                '
+                INSERT INTO topic (
+                    name,
+                    category_id
+                )
+                VALUES (
+                    :topic,
+                    :category_id
+                )
+                '
+            );
+
+            $insertTopic->execute([
+                'topic' => $topic,
+                'category_id' => $categoryId,
+            ]);
+
+            $topicId = (int) $this->connection->lastInsertId();
+        } else {
+            $topicId = (int) $topicId;
+        }
+
+        // Glossar-Eintrag anlegen
+        $insertEntry = $this->connection->prepare(
+            '
+            INSERT INTO glossary_item (
+                topic_id,
+                title,
+                description
+            )
             VALUES (
-                (SELECT id FROM topic WHERE name = :topic AND category_id = (
-                    SELECT id FROM category WHERE name = :category
-                )),
+                :topic_id,
                 :title,
                 :description
             )
-        ';
+            '
+        );
 
-        $statement = $this->connection->prepare($sql);
-
-        $statement->execute([
-            'category' => $category,
-            'topic' => $topic,
+        $insertEntry->execute([
+            'topic_id' => $topicId,
             'title' => $title,
             'description' => $description,
         ]);
+
+        $this->connection->commit();
+    } catch (\Throwable $exception) {
+        if ($this->connection->inTransaction()) {
+            $this->connection->rollBack();
+        }
+
+        throw $exception;
     }
+}
 }
