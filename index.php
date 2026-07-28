@@ -1,6 +1,6 @@
-
 <?php
 
+declare(strict_types=1);
 
 require __DIR__ . '/vendor/autoload.php';
 
@@ -13,7 +13,6 @@ $dotenv->load();
 
 $entries = [];
 $errorMessage = null;
-$searchCategory = trim($_GET['category'] ?? '');
 
 try {
     $database = new Databank(
@@ -23,47 +22,23 @@ try {
         $_ENV['DB_PASSWORD']
     );
 
-    $repository = new GlossaryStatements(
+    $repository = new GlossaryStatements(  
         $database->getConnection()
     );
 
-    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        $category = trim($_POST['category'] ?? '');
-        $topic = trim($_POST['topic'] ?? '');
-        $title = trim($_POST['title'] ?? '');
-        $description = trim($_POST['description'] ?? '');
+    $category = trim($_GET['category'] ?? '');
 
-        if (
-            $category === ''
-            || $topic === ''
-            || $title === ''
-            || $description === ''
-        ) {
-            throw new InvalidArgumentException(
-                'Bitte alle Felder ausfüllen.'
-            );
-        }
-
-        $repository->insert(
-            $category,
-            $topic,
-            $title,
-            $description
-        );
-
-        header('Location: index.php');
-        exit;
-    }
-
-    if ($searchCategory !== '') {
-        $entries = $repository->selectByCategory(
-            $searchCategory
-        );
+    if ($category !== '') {
+        $entries = $repository->selectByCategory($category);
     } else {
         $entries = $repository->findAll();
     }
 } catch (Throwable $exception) {
-    $errorMessage = $exception->getMessage();
+    exit(
+        '<pre>'
+        . htmlspecialchars($exception->getMessage())
+        . '</pre>'
+    );
 }
 ?>
 
@@ -117,6 +92,7 @@ label {
 
 input,
 textarea,
+select,
 button {
     margin-top: 6px;
     padding: 10px;
@@ -205,6 +181,10 @@ article h3 {
 
             <button type="submit">Eintrag hinzufügen</button>
         </form>
+        <div class= "desc">
+            <h2>Beschreibung</h2>
+            <p><strong>Glossar:</strong> Hier kannst du neue Begriffe hinzufügen und bestehende Begriffe durchsuchen.</p>
+        </div>
     </div>
 
     <div class="right">
@@ -212,20 +192,28 @@ article h3 {
 
         <form method="GET" action="index.php" class="search-form">
             <label for="search-category">Kategorie:</label>
-
-            <input
-                type="text"
-                id="search-category"
-                name="category"
-                value="<?= htmlspecialchars($category ?? '') ?>"
-                placeholder="Zum Beispiel SQL"
-            >
-
+            <select id = "search-category" name="category">
+                <option value= "">Alle Kategorien</option>
+                <?php
+                $categories = $repository->findForFilter();
+                foreach ($categories as $category) {
+                    $selected = $category['name'] === $searchCategory
+                        ? 'selected'
+                        : '';
+                    echo sprintf(
+                        '<option value="%s" %s>%s</option>',
+                        htmlspecialchars($category['name']),
+                        $selected,
+                        htmlspecialchars($category['name'])
+                    );
+                } ?>
+            </select>
+                
             <button type="submit">Suchen</button>
 
             <a href="index.php">Alle anzeigen</a>
         </form>
-
+        
         <div class="entries">
             <?php if ($errorMessage !== null): ?>
                 <p>
@@ -233,29 +221,29 @@ article h3 {
                 </p>
             <?php endif; ?>
 
-            <?php if ($errorMessage === null && count($entries) === 0): ?>
-                <p>Keine Glossar-Einträge gefunden.</p>
-            <?php endif; ?>
+<?php if ($errorMessage === null && count($entries) === 0): ?>
+    <p>Keine Glossar-Einträge gefunden.</p>
+<?php endif; ?>
 
-            <?php foreach ($entries as $entry): ?>
-                <article>
-                    <h3>
-                        <?= htmlspecialchars($entry['title']) ?>
-                    </h3>
+<?php foreach ($entries as $entry): ?>
+    <article>
+        <h2>
+            <?= htmlspecialchars($entry['title']) ?>
+        </h2>
 
-                    <?php if (isset($entry['category_name'])): ?>
-                        <p>
-                            <strong>Kategorie:</strong>
-                            <?= htmlspecialchars($entry['category_name']) ?>
-                        </p>
-                    <?php endif; ?>
+        <?php if (isset($entry['category_name'])): ?>
+            <p>
+                Kategorie:
+                <?= htmlspecialchars($entry['category_name']) ?>
+            </p>
+        <?php endif; ?>
 
-                    <?php if (isset($entry['topic_name'])): ?>
-                        <p>
-                            <strong>Topic:</strong>
-                            <?= htmlspecialchars($entry['topic_name']) ?>
-                        </p>
-                    <?php endif; ?>
+        <?php if (isset($entry['topic_name'])): ?>
+            <p>
+                Topic:
+                <?= htmlspecialchars($entry['topic_name']) ?>
+            </p>
+        <?php endif; ?>
 
                     <p>
                         <?= nl2br(
@@ -265,6 +253,7 @@ article h3 {
                 </article>
             <?php endforeach; ?>
         </div>
+        
     </div>
 
 </div>

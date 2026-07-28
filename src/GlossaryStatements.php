@@ -46,6 +46,15 @@ class GlossaryStatements
 
         return $statement->fetchAll();
     }
+    public function findForFilter(): array
+    {
+        $statement = $this->connection->query(
+            'SELECT DISTINCT name FROM category ORDER BY name ASC'
+        );
+
+        return $statement->fetchAll();
+    }
+
 
     public function selectByCategory(string $category): array
     {
